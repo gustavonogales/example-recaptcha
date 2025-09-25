@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Exemplo reCAPTCHA v2 Invisible</title>
+
+  <!-- Carrega a API do reCAPTCHA v2. render=explicit permite controlar quando e como renderizar -->
+  <script src="https://www.google.com/recaptcha/api.js?render=explict" async defer></script>
+</head>
+
+<body>
+  <main style="max-width:700px;margin:40px auto;font-family:system-ui,Segoe UI,Roboto,Arial;">
+    <h1>Exemplo reCAPTCHA v2 Invisible</h1>
+
+    <form id="demo-form" novalidate>
+      <label for="name">Nome</label><br />
+      <input id="name" name="name" required style="width:100%;padding:8px;margin:6px 0" /><br />
+      <div id="recaptcha" class="g-recaptcha"></div>
+      <button type="button" id="submitBtn">Enviar</button>
+    </form>
+
+    <div id="status" style="margin-top:16px;color:#333"></div>
+  </main>
+
+  <script>
+    const SITE_KEY = '6LfWD9MrAAAAALhzJ-F8vyS9eKEgA5kD297_4KUV';
+    // const SITE_KEY = '6LdIadMrAAAAAASHzekeh-kQrWBJynyK4M_pPTba';
+
+    let widgetId = null;
+
+    function renderRecaptcha() {
+      if (!window.grecaptcha || typeof grecaptcha.render !== 'function') {
+        console.error('grecaptcha não disponível ainda.');
+        return;
+      }
+
+      widgetId = grecaptcha.render('recaptcha', {
+        'sitekey': SITE_KEY,
+        'size': 'invisible',
+        'badge': 'bottomright',
+        'callback': onRecaptchaSuccess,
+        'error-callback': onRecaptchaError,
+        'expired-callback': onRecaptchaExpired
+      });
+    }
+
+    async function onRecaptchaSuccess(token) {
+      setStatus('reCAPTCHA executado. Enviando token ao servidor...');
+      try {
+        // Envia o token e dados do formulário para o backend para validação
+        const res = await fetch('http://localhost:3000/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            name: document.getElementById('name').value
+          })
+        });
+
+        const json = await res.json();
+        if (res.ok && json.success) {
+          setStatus('Verificação OK — ação permitida. Resposta do servidor: ' + (json.message || 'OK'));
+        } else {
+          setStatus('Verificação falhou no servidor: ' + (json['error'] || JSON.stringify(json)));
+          // Reset para permitir nova execução
+          if (widgetId !== null && grecaptcha.reset) grecaptcha.reset(widgetId);
+        }
+      } catch (err) {
+        setStatus('Erro ao enviar token: ' + err.message);
+        if (widgetId !== null && grecaptcha.reset) grecaptcha.reset(widgetId);
+      }
+    }
+
+    function onRecaptchaError() {
+      setStatus('reCAPTCHA encontrou um erro. Tente novamente mais tarde.');
+    }
+
+    function onRecaptchaExpired() {
+      setStatus('reCAPTCHA expirou. Tente novamente.');
+      if (widgetId !== null && grecaptcha.reset) grecaptcha.reset(widgetId);
+    }
+
+    // Função chamada pelo botão — dispara a execução programática
+    function triggerRecaptcha() {
+      if (widgetId === null) {
+        setStatus('reCAPTCHA ainda não foi inicializado.');
+        return;
+      }
+
+      setStatus('Executando reCAPTCHA...');
+      // Este comando abre a verificação invisível (se necessário) e chamará o callback com o token.
+      grecaptcha.execute(widgetId);
+    }
+
+    function setStatus(text) {
+      document.getElementById('status').textContent = text;
+    }
+
+    // Wire up
+    document.getElementById('submitBtn').addEventListener('click', () => {
+      // (opcional) checar validade local do formulário
+      const name = document.getElementById('name');
+      if (!name.value.trim()) {
+        setStatus('Preencha o nome antes de enviar.');
+        name.focus();
+        return;
+      }
+      triggerRecaptcha();
+    });
+
+    // Quando a API carregar, renderiza
+    window.onload = function () {
+      // A API pode já estar carregada — aguarda até existir grecaptcha
+      const tryRender = () => {
+        if (window.grecaptcha && grecaptcha.render) {
+          renderRecaptcha();
+        } else {
+          // tenta novamente em 200ms (curto loop até carregar)
+          setTimeout(tryRender, 200);
+        }
+      };
+      tryRender();
+    };
+  </script>
+</body>
+
+</html>
